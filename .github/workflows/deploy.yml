@@ -1,0 +1,53 @@
+name: Build, Release & Deploy to EC2
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write   # needed to create a GitHub Release
+  id-token: write   # needed for GitHub OIDC auth to AWS
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Test & build Linux binary
+        run: |
+          go test ./...
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o hello-go .
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "deploy-${{ github.run_number }}" hello-go \
+            --title "Deploy #${{ github.run_number }}" \
+            --generate-notes
+
+      - name: Authenticate to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Pull release & restart on EC2 via SSM
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --targets "Key=tag:App,Values=hello-go" \
+            --parameters "commands=[
+          \"curl -fL https://github.com/${REPO}/releases/latest/download/hello-go -o
+          /usr/local/bin/hello-go.new\",
+              \"chmod +x /usr/local/bin/hello-go.new\",
+          \"mv /usr/local/bin/hello-go.new /usr/local/bin/hello-go\",
+              \"systemctl restart hello-go\"
+            ]"
