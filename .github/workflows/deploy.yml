@@ -27,7 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "deploy-${{ github.run_number }}" hello-go \
+          gh release create "deploy-${{ github.run_number }}-${{ github.sha}}" hello-go \
             --title "Deploy #${{ github.run_number }}" \
             --generate-notes
 
